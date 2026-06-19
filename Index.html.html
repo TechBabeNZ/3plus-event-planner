@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3Plus Consulting – Event Planner</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #FDF8F6; }
+  input, select, textarea { font-family: inherit; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #f1f1f1; }
+  ::-webkit-scrollbar-thumb { background: #E8627A55; border-radius: 10px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState } = React;
+
+// 3Plus brand colours — warm pink/coral primary, deep charcoal dark, peach light bg
+const CORAL   = "#E8627A";   // primary brand pink/coral
+const DARK    = "#1C1C2E";   // deep charcoal
+const TEAL    = "#2A7F7F";   // secondary accent
+const LIGHT_BG = "#FDF8F6";  // warm off-white bg
+const PEACH   = "#FDE8E4";   // light peach tint
+const WHITE   = "#FFFFFF";
+const GRAY    = "#6B7280";
+const BORDER  = "#F0E0DC";
+
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const DAYS   = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+
+const initialFields = [
+  { key: "name",     label: "Event Name",       placeholder: "e.g. 3Plus Digital Transformation Roundtable" },
+  { key: "date",     label: "Date",             type: "date" },
+  { key: "time",     label: "Time",             placeholder: "e.g. 9:00am - 12:00pm" },
+  { key: "venue",    label: "Venue",            placeholder: "e.g. 3Plus Meeting Room, Wellington" },
+  { key: "theme",    label: "Event Theme",      placeholder: "e.g. AI Solutions for Business" },
+  { key: "capacity", label: "Target Attendance",placeholder: "e.g. 25" },
+  { key: "budget",   label: "Budget (NZD)",     placeholder: "e.g. $3,000" },
+];
+
+const checklistTemplates = {
+  "8 weeks out": [
+    "Lock in venue and date",
+    "Confirm event theme and format",
+    "Identify and approach keynote speaker",
+    "Set up event registration",
+    "Reach out to sponsors and partners",
+  ],
+  "6 weeks out": [
+    "Confirm speaker/s and get bios + headshots",
+    "Design event graphics",
+    "Draft social media and comms calendar",
+    "Send save-the-date to mailing list",
+    "Confirm AV/tech requirements with venue",
+  ],
+  "4 weeks out": [
+    "Launch ticket registrations",
+    "Post launch on LinkedIn",
+    "Confirm sponsor logos and acknowledgements",
+    "Finalise catering numbers and requirements",
+    "Brief emcee or facilitator (if applicable)",
+  ],
+  "2 weeks out": [
+    "Send reminder email to registrants",
+    "Prepare run sheet",
+    "Confirm volunteer/team roles on the day",
+    "Print name tags and signage",
+    "Prepare welcome and closing slide decks",
+  ],
+  "1 week out": [
+    "Final headcount to venue/caterer",
+    "Share run sheet with speakers and team",
+    "Prep social posts for day-of",
+    "Charge camera and set up content plan",
+    "Confirm parking/transport info for attendees",
+  ],
+  "Day of event": [
+    "Arrive early for venue setup",
+    "Test AV and microphones",
+    "Set up registration table",
+    "Brief team and volunteers",
+    "Post story/update at event start",
+  ],
+  "Post event": [
+    "Send thank-you email to attendees",
+    "Post event recap on LinkedIn",
+    "Thank sponsors publicly",
+    "Collect attendee feedback",
+    "Document learnings for next event",
+  ],
+};
+
+const sponsorTiers  = ["Gold","Silver","Bronze","In-Kind"];
+const tierColor     = { Gold:"#F59E0B", Silver:"#9CA3AF", Bronze:"#B45309", "In-Kind": TEAL };
+
+const EVENT_TYPES   = ["Client Workshop","Roundtable","Webinar","Networking","Community","Speaker Event","Other"];
+const TYPE_COLORS   = {
+  "Client Workshop":  CORAL,
+  "Roundtable":       "#8B5CF6",
+  "Webinar":          "#0EA5E9",
+  "Networking":       TEAL,
+  "Community":        "#10B981",
+  "Speaker Event":    "#F59E0B",
+  "Other":            GRAY,
+};
+
+function getDaysInMonth(y, m)  { return new Date(y, m+1, 0).getDate(); }
+function getFirstDayOfMonth(y,m){ return new Date(y, m, 1).getDay(); }
+
+function App() {
+  const now = new Date();
+  const [activeTab, setActiveTab] = useState("calendar");
+  const [details,   setDetails]   = useState(initialFields.reduce((a,f)=>({...a,[f.key]:""}),{}));
+  const [checklists,setChecklists]= useState(
+    Object.entries(checklistTemplates).reduce((acc,[phase,items])=>({
+      ...acc,
+      [phase]: items.map((text,i)=>({ id:`${phase}-${i}`, text, done:false })),
+    }),{})
+  );
+  const [sponsors,      setSponsors]      = useState([]);
+  const [newSponsor,    setNewSponsor]    = useState({ name:"", tier:"Gold", contact:"", amount:"" });
+  const [speakers,      setSpeakers]      = useState([]);
+  const [newSpeaker,    setNewSpeaker]    = useState({ name:"", topic:"", bio:"", confirmed:false });
+  const [tasks,         setTasks]         = useState([]);
+  const [newTask,       setNewTask]       = useState({ text:"", owner:"", due:"" });
+  const [showAddSpeaker,setShowAddSpeaker]= useState(false);
+  const [showAddSponsor,setShowAddSponsor]= useState(false);
+  const [showAddTask,   setShowAddTask]   = useState(false);
+
+  // Calendar
+  const [calYear,        setCalYear]        = useState(now.getFullYear());
+  const [calMonth,       setCalMonth]       = useState(now.getMonth());
+  const [calEvents,      setCalEvents]      = useState([]);
+  const [selectedDay,    setSelectedDay]    = useState(null);
+  const [showAddCalEvent,setShowAddCalEvent]= useState(false);
+  const [newCalEvent,    setNewCalEvent]    = useState({ title:"", type:"Client Workshop", venue:"", notes:"" });
+  const [calView,        setCalView]        = useState("month");
+
+  const totalChecked = Object.values(checklists).flat().filter(i=>i.done).length;
+  const totalItems   = Object.values(checklists).flat().length;
+  const progress     = Math.round((totalChecked/totalItems)*100);
+
+  const toggleCheck = (phase,id) => setChecklists(prev=>({
+    ...prev, [phase]: prev[phase].map(i=>i.id===id?{...i,done:!i.done}:i)
+  }));
+
+  const eventsForDate  = (y,m,d) => calEvents.filter(e=>e.year===y&&e.month===m&&e.day===d);
+  const eventsForMonth = (y,m)   => calEvents.filter(e=>e.year===y&&e.month===m);
+
+  const addCalEvent = () => {
+    if(!newCalEvent.title||!selectedDay) return;
+    setCalEvents(prev=>[...prev,{...newCalEvent, year:calYear, month:calMonth, day:selectedDay, id:Date.now()}]);
+    setNewCalEvent({ title:"", type:"Client Workshop", venue:"", notes:"" });
+    setShowAddCalEvent(false);
+  };
+
+  const prevMonth = () => { if(calMonth===0){setCalYear(y=>y-1);setCalMonth(11);}else setCalMonth(m=>m-1); };
+  const nextMonth = () => { if(calMonth===11){setCalYear(y=>y+1);setCalMonth(0);}else setCalMonth(m=>m+1); };
+
+  const tabs = [
+    { key:"calendar",  label:"Calendar",  icon:"📅" },
+    { key:"details",   label:"Details",   icon:"📋" },
+    { key:"checklist", label:"Checklist", icon:"✅" },
+    { key:"speakers",  label:"Speakers",  icon:"🎤" },
+    { key:"sponsors",  label:"Sponsors",  icon:"🤝" },
+    { key:"tasks",     label:"Run Sheet", icon:"📌" },
+  ];
+
+  const inp  = { width:"100%", padding:"10px 12px", border:"1.5px solid #E5E7EB", borderRadius:8, fontSize:14, fontFamily:"inherit", background:WHITE, color:DARK, boxSizing:"border-box", outline:"none" };
+  const btnP = { background:CORAL, color:WHITE, border:"none", borderRadius:8, padding:"10px 20px", fontWeight:700, fontSize:14, cursor:"pointer", fontFamily:"inherit" };
+  const btnG = { background:"transparent", color:CORAL, border:`1.5px solid ${CORAL}`, borderRadius:8, padding:"8px 16px", fontWeight:600, fontSize:13, cursor:"pointer", fontFamily:"inherit" };
+  const card = { background:WHITE, borderRadius:12, padding:"20px 24px", marginBottom:16, boxShadow:"0 1px 4px rgba(0,0,0,0.06)", border:`1px solid ${BORDER}` };
+
+  // ── Month calendar grid ──
+  const renderMonthGrid = () => {
+    const daysInMonth = getDaysInMonth(calYear,calMonth);
+    const firstDay    = getFirstDayOfMonth(calYear,calMonth);
+    const todayD=now.getDate(), todayM=now.getMonth(), todayY=now.getFullYear();
+    const cells=[];
+    for(let i=0;i<firstDay;i++) cells.push(null);
+    for(let d=1;d<=daysInMonth;d++) cells.push(d);
+    return (
+      <div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2,marginBottom:4}}>
+          {DAYS.map(d=><div key={d} style={{textAlign:"center",fontSize:11,fontWeight:700,color:GRAY,padding:"4px 0",textTransform:"uppercase",letterSpacing:0.5}}>{d}</div>)}
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:3}}>
+          {cells.map((day,idx)=>{
+            if(!day) return <div key={`e${idx}`}/>;
+            const isToday    = day===todayD&&calMonth===todayM&&calYear===todayY;
+            const isSelected = day===selectedDay;
+            const dayEvs     = eventsForDate(calYear,calMonth,day);
+            return (
+              <div key={day} onClick={()=>{setSelectedDay(day);setShowAddCalEvent(false);}}
+                style={{minHeight:52,borderRadius:8,padding:"4px 5px",cursor:"pointer",
+                  background:isSelected?`${CORAL}12`:isToday?`${CORAL}08`:WHITE,
+                  border:isSelected?`2px solid ${CORAL}`:isToday?`2px solid ${CORAL}88`:"1.5px solid #F0E0DC"}}>
+                <div style={{fontSize:13,fontWeight:isToday?800:600,color:isToday?CORAL:DARK,
+                  width:22,height:22,borderRadius:"50%",background:isToday?`${CORAL}18`:"transparent",
+                  display:"flex",alignItems:"center",justifyContent:"center",marginBottom:2}}>{day}</div>
+                {dayEvs.slice(0,2).map(ev=>(
+                  <div key={ev.id} style={{background:TYPE_COLORS[ev.type]||CORAL,borderRadius:3,padding:"1px 4px",
+                    fontSize:9,fontWeight:700,color:WHITE,marginBottom:1,overflow:"hidden",whiteSpace:"nowrap",textOverflow:"ellipsis"}}>{ev.title}</div>
+                ))}
+                {dayEvs.length>2&&<div style={{fontSize:9,color:GRAY,fontWeight:600}}>+{dayEvs.length-2} more</div>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  // ── Year view ──
+  const renderYearView = () => (
+    <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12}}>
+      {MONTHS.map((mName,mIdx)=>{
+        const mEvs   = eventsForMonth(calYear,mIdx);
+        const daysInM= getDaysInMonth(calYear,mIdx);
+        const firstD = getFirstDayOfMonth(calYear,mIdx);
+        const isCurr = mIdx===now.getMonth()&&calYear===now.getFullYear();
+        return (
+          <div key={mIdx} onClick={()=>{setCalMonth(mIdx);setCalView("month");}}
+            style={{background:WHITE,borderRadius:10,padding:"10px 8px",cursor:"pointer",
+              border:isCurr?`2px solid ${CORAL}`:`1.5px solid ${BORDER}`,boxShadow:"0 1px 3px rgba(0,0,0,0.04)"}}>
+            <div style={{fontSize:12,fontWeight:800,color:isCurr?CORAL:DARK,marginBottom:6,textAlign:"center"}}>{mName}</div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:1}}>
+              {Array(firstD).fill(null).map((_,i)=><div key={`e${i}`}/>)}
+              {Array.from({length:daysInM},(_,i)=>i+1).map(d=>{
+                const hasEv  = eventsForDate(calYear,mIdx,d).length>0;
+                const isToday= d===now.getDate()&&mIdx===now.getMonth()&&calYear===now.getFullYear();
+                return <div key={d} style={{width:"100%",aspectRatio:"1",borderRadius:"50%",
+                  background:hasEv?CORAL:isToday?`${CORAL}30`:"transparent",
+                  fontSize:7,display:"flex",alignItems:"center",justifyContent:"center",
+                  color:hasEv?WHITE:GRAY,fontWeight:hasEv?700:400}}>{d}</div>;
+              })}
+            </div>
+            {mEvs.length>0&&<div style={{marginTop:6,fontSize:10,color:CORAL,fontWeight:700,textAlign:"center"}}>{mEvs.length} event{mEvs.length>1?"s":""}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const selectedDayEvents = selectedDay ? eventsForDate(calYear,calMonth,selectedDay) : [];
+
+  return (
+    <div style={{minHeight:"100vh",background:LIGHT_BG,fontFamily:"'Segoe UI', system-ui, sans-serif",color:DARK}}>
+
+      {/* ── Header ── */}
+      <div style={{background:`linear-gradient(135deg, ${DARK} 0%, #2D2D44 100%)`,padding:"24px 20px 18px",position:"relative",overflow:"hidden"}}>
+        <div style={{position:"absolute",top:-30,right:-20,width:100,height:100,borderRadius:"50%",background:CORAL,opacity:0.18}}/>
+        <div style={{position:"absolute",bottom:-20,left:"30%",width:60,height:60,borderRadius:"50%",background:TEAL,opacity:0.15}}/>
+        <div style={{position:"relative"}}>
+          <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
+            <span style={{background:CORAL,color:WHITE,fontWeight:800,fontSize:11,padding:"3px 10px",borderRadius:20,letterSpacing:1}}>3PLUS CONSULTING</span>
+          </div>
+          <h1 style={{margin:"0 0 2px",color:WHITE,fontSize:22,fontWeight:800}}>Event Planner</h1>
+          <p style={{margin:"0 0 12px",color:"rgba(255,255,255,0.55)",fontSize:12}}>
+            Sita Proud &nbsp;|&nbsp; {details.name||"New Event"}{details.date?` · ${new Date(details.date).toLocaleDateString("en-NZ",{day:"numeric",month:"short",year:"numeric"})}`:""}
+          </p>
+          <div style={{background:"rgba(255,255,255,0.15)",borderRadius:20,height:7,overflow:"hidden"}}>
+            <div style={{background:CORAL,height:"100%",width:`${progress}%`,borderRadius:20,transition:"width 0.4s"}}/>
+          </div>
+          <p style={{margin:"5px 0 0",color:"rgba(255,255,255,0.5)",fontSize:11}}>{totalChecked}/{totalItems} checklist items done ({progress}%)</p>
+        </div>
+      </div>
+
+      {/* ── Tabs ── */}
+      <div style={{display:"flex",overflowX:"auto",background:WHITE,borderBottom:`2px solid ${BORDER}`,padding:"0 4px"}}>
+        {tabs.map(t=>(
+          <button key={t.key} onClick={()=>setActiveTab(t.key)} style={{
+            background:"none",border:"none",
+            borderBottom:activeTab===t.key?`3px solid ${CORAL}`:"3px solid transparent",
+            color:activeTab===t.key?CORAL:GRAY,
+            fontWeight:activeTab===t.key?700:500,
+            fontSize:12,padding:"13px 13px 10px",cursor:"pointer",whiteSpace:"nowrap",fontFamily:"inherit",
+          }}>{t.icon} {t.label}</button>
+        ))}
+      </div>
+
+      <div style={{padding:"16px 14px",maxWidth:700,margin:"0 auto"}}>
+
+        {/* ══ CALENDAR ══ */}
+        {activeTab==="calendar"&&(
+          <div>
+            <div style={{...card,padding:"14px 16px",marginBottom:12}}>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
+                <div style={{display:"flex",alignItems:"center",gap:8}}>
+                  <button onClick={()=>calView==="month"?prevMonth():setCalYear(y=>y-1)} style={{...btnG,padding:"5px 12px",fontSize:16}}>&#8249;</button>
+                  <span style={{fontWeight:800,fontSize:16,color:DARK,minWidth:160,textAlign:"center"}}>
+                    {calView==="month"?`${MONTHS[calMonth]} ${calYear}`:calYear}
+                  </span>
+                  <button onClick={()=>calView==="month"?nextMonth():setCalYear(y=>y+1)} style={{...btnG,padding:"5px 12px",fontSize:16}}>&#8250;</button>
+                </div>
+                <div style={{display:"flex",gap:6}}>
+                  <button onClick={()=>setCalView("month")} style={{...(calView==="month"?btnP:btnG),padding:"6px 12px",fontSize:12}}>Month</button>
+                  <button onClick={()=>setCalView("year")}  style={{...(calView==="year" ?btnP:btnG),padding:"6px 12px",fontSize:12}}>Year</button>
+                </div>
+              </div>
+              {calView==="month"?renderMonthGrid():renderYearView()}
+            </div>
+
+            {calView==="month"&&selectedDay&&(
+              <div style={card}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+                  <h3 style={{margin:0,fontSize:15,fontWeight:700}}>{selectedDay} {MONTHS[calMonth]} {calYear}</h3>
+                  <button style={btnP} onClick={()=>setShowAddCalEvent(true)}>+ Add Event</button>
+                </div>
+                {selectedDayEvents.length===0&&!showAddCalEvent&&(
+                  <p style={{color:GRAY,fontSize:13}}>No events on this day. Add one above.</p>
+                )}
+                {selectedDayEvents.map(ev=>(
+                  <div key={ev.id} style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",padding:"10px 0",borderBottom:`1px solid ${BORDER}`}}>
+                    <div style={{display:"flex",gap:10,alignItems:"flex-start"}}>
+                      <div style={{width:10,height:10,borderRadius:"50%",background:TYPE_COLORS[ev.type]||CORAL,marginTop:4,flexShrink:0}}/>
+                      <div>
+                        <div style={{fontWeight:700,fontSize:14}}>{ev.title}</div>
+                        <div style={{fontSize:12,color:TYPE_COLORS[ev.type]||CORAL,fontWeight:600}}>{ev.type}</div>
+                        {ev.venue&&<div style={{fontSize:12,color:GRAY}}>📍 {ev.venue}</div>}
+                        {ev.notes&&<div style={{fontSize:12,color:GRAY,marginTop:2}}>{ev.notes}</div>}
+                      </div>
+                    </div>
+                    <button onClick={()=>setCalEvents(prev=>prev.filter(e=>e.id!==ev.id))} style={{background:"none",border:"none",color:GRAY,cursor:"pointer",fontSize:18}}>×</button>
+                  </div>
+                ))}
+                {showAddCalEvent&&(
+                  <div style={{marginTop:14,paddingTop:14,borderTop:`1px solid ${BORDER}`}}>
+                    <h4 style={{margin:"0 0 12px",fontSize:14,fontWeight:700,color:TEAL}}>New Event</h4>
+                    <div style={{display:"grid",gap:10}}>
+                      {[["title","Event Name","e.g. Digital Transformation Roundtable"],["venue","Venue","e.g. 3Plus Meeting Room, Wellington"],["notes","Notes","e.g. 20 attendees, client-facing"]].map(([key,label,ph])=>(
+                        <div key={key}>
+                          <label style={{display:"block",fontSize:11,fontWeight:600,color:GRAY,marginBottom:4,textTransform:"uppercase",letterSpacing:0.5}}>{label}</label>
+                          <input value={newCalEvent[key]} placeholder={ph} onChange={e=>setNewCalEvent(p=>({...p,[key]:e.target.value}))} style={inp}/>
+                        </div>
+                      ))}
+                      <div>
+                        <label style={{display:"block",fontSize:11,fontWeight:600,color:GRAY,marginBottom:4,textTransform:"uppercase",letterSpacing:0.5}}>Event Type</label>
+                        <select value={newCalEvent.type} onChange={e=>setNewCalEvent(p=>({...p,type:e.target.value}))} style={inp}>
+                          {EVENT_TYPES.map(t=><option key={t}>{t}</option>)}
+                        </select>
+                      </div>
+                      <div style={{display:"flex",gap:8}}>
+                        <button style={btnP} onClick={addCalEvent}>Save Event</button>
+                        <button style={btnG} onClick={()=>setShowAddCalEvent(false)}>Cancel</button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {calView==="month"&&calEvents.length>0&&(
+              <div style={card}>
+                <h3 style={{margin:"0 0 12px",fontSize:15,fontWeight:700,color:TEAL}}>All Recorded Events</h3>
+                {[...calEvents].sort((a,b)=>new Date(a.year,a.month,a.day)-new Date(b.year,b.month,b.day)).map(ev=>(
+                  <div key={ev.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 0",borderBottom:`1px solid ${BORDER}`}}>
+                    <div style={{display:"flex",gap:10,alignItems:"center"}}>
+                      <div style={{width:8,height:8,borderRadius:"50%",background:TYPE_COLORS[ev.type]||CORAL,flexShrink:0}}/>
+                      <div>
+                        <span style={{fontWeight:600,fontSize:13}}>{ev.title}</span>
+                        <span style={{fontSize:12,color:GRAY,marginLeft:8}}>{ev.day} {MONTHS[ev.month]} {ev.year}</span>
+                      </div>
+                    </div>
+                    <span style={{background:(TYPE_COLORS[ev.type]||CORAL)+"22",color:TYPE_COLORS[ev.type]||CORAL,fontSize:10,fontWeight:700,padding:"2px 7px",borderRadius:20}}>{ev.type}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{...card,padding:"12px 16px"}}>
+              <div style={{fontSize:11,fontWeight:700,color:GRAY,marginBottom:8,textTransform:"uppercase",letterSpacing:0.5}}>Event Types</div>
+              <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+                {EVENT_TYPES.map(t=>(
+                  <span key={t} style={{background:(TYPE_COLORS[t]||CORAL)+"22",color:TYPE_COLORS[t]||CORAL,fontSize:11,fontWeight:700,padding:"3px 10px",borderRadius:20}}>{t}</span>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ══ DETAILS ══ */}
+        {activeTab==="details"&&(
+          <div style={card}>
+            <h2 style={{margin:"0 0 16px",fontSize:16,fontWeight:700,color:TEAL}}>Event Information</h2>
+            <div style={{display:"grid",gap:14}}>
+              {initialFields.map(f=>(
+                <div key={f.key}>
+                  <label style={{display:"block",fontSize:11,fontWeight:600,color:GRAY,marginBottom:5,textTransform:"uppercase",letterSpacing:0.5}}>{f.label}</label>
+                  <input type={f.type||"text"} value={details[f.key]} placeholder={f.placeholder||""} onChange={e=>setDetails(prev=>({...prev,[f.key]:e.target.value}))} style={inp}/>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ══ CHECKLIST ══ */}
+        {activeTab==="checklist"&&(
+          <div>
+            {Object.entries(checklists).map(([phase,items])=>{
+              const done=items.filter(i=>i.done).length;
+              return (
+                <div key={phase} style={card}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+                    <h3 style={{margin:0,fontSize:15,fontWeight:700}}>{phase}</h3>
+                    <span style={{fontSize:12,fontWeight:600,color:done===items.length?"#10B981":GRAY}}>{done}/{items.length}</span>
+                  </div>
+                  <div style={{display:"grid",gap:8}}>
+                    {items.map(item=>(
+                      <label key={item.id} style={{display:"flex",alignItems:"flex-start",gap:10,cursor:"pointer"}}>
+                        <input type="checkbox" checked={item.done} onChange={()=>toggleCheck(phase,item.id)} style={{marginTop:2,accentColor:CORAL,width:16,height:16,flexShrink:0}}/>
+                        <span style={{fontSize:14,color:item.done?GRAY:DARK,textDecoration:item.done?"line-through":"none",lineHeight:1.4}}>{item.text}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ══ SPEAKERS ══ */}
+        {activeTab==="speakers"&&(
+          <div>
+            {speakers.length===0&&!showAddSpeaker&&(
+              <div style={{...card,textAlign:"center",padding:"40px 24px"}}>
+                <div style={{fontSize:40,marginBottom:12}}>🎤</div>
+                <p style={{color:GRAY,fontSize:14,margin:"0 0 16px"}}>No speakers added yet. Add your keynote or facilitators here.</p>
+                <button style={btnP} onClick={()=>setShowAddSpeaker(true)}>+ Add Speaker</button>
+              </div>
+            )}
+            {speakers.map((s,i)=>(
+              <div key={i} style={card}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+                  <div>
+                    <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}>
+                      <span style={{fontWeight:700,fontSize:15}}>{s.name}</span>
+                      <span style={{background:s.confirmed?"#D1FAE5":"#FEF3C7",color:s.confirmed?"#065F46":"#92400E",fontSize:11,fontWeight:700,padding:"2px 8px",borderRadius:20}}>{s.confirmed?"Confirmed":"Pending"}</span>
+                    </div>
+                    <div style={{fontSize:13,color:CORAL,fontWeight:600,marginBottom:4}}>{s.topic}</div>
+                    <div style={{fontSize:13,color:GRAY}}>{s.bio}</div>
+                  </div>
+                  <button onClick={()=>setSpeakers(prev=>prev.filter((_,j)=>j!==i))} style={{background:"none",border:"none",color:GRAY,cursor:"pointer",fontSize:18}}>×</button>
+                </div>
+              </div>
+            ))}
+            {showAddSpeaker&&(
+              <div style={card}>
+                <h3 style={{margin:"0 0 14px",fontSize:15,fontWeight:700,color:TEAL}}>Add Speaker</h3>
+                <div style={{display:"grid",gap:12}}>
+                  {[["name","Full Name","e.g. Sita Proud"],["topic","Topic / Session Title","e.g. AI Solutions for Business"],["bio","Short Bio","e.g. Director, 3Plus Consulting"]].map(([key,label,ph])=>(
+                    <div key={key}>
+                      <label style={{display:"block",fontSize:11,fontWeight:600,color:GRAY,marginBottom:5}}>{label}</label>
+                      <input value={newSpeaker[key]} placeholder={ph} onChange={e=>setNewSpeaker(p=>({...p,[key]:e.target.value}))} style={inp}/>
+                    </div>
+                  ))}
+                  <label style={{display:"flex",alignItems:"center",gap:8,fontSize:14,cursor:"pointer"}}>
+                    <input type="checkbox" checked={newSpeaker.confirmed} onChange={e=>setNewSpeaker(p=>({...p,confirmed:e.target.checked}))} style={{accentColor:CORAL}}/>
+                    Confirmed
+                  </label>
+                  <div style={{display:"flex",gap:10}}>
+                    <button style={btnP} onClick={()=>{if(newSpeaker.name){setSpeakers(p=>[...p,newSpeaker]);setNewSpeaker({name:"",topic:"",bio:"",confirmed:false});setShowAddSpeaker(false);}}}>Save Speaker</button>
+                    <button style={btnG} onClick={()=>setShowAddSpeaker(false)}>Cancel</button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {speakers.length>0&&!showAddSpeaker&&(
+              <button style={btnG} onClick={()=>setShowAddSpeaker(true)}>+ Add Another Speaker</button>
+            )}
+          </div>
+        )}
+
+        {/* ══ SPONSORS ══ */}
+        {activeTab==="sponsors"&&(
+          <div>
+            {sponsors.length===0&&!showAddSponsor&&(
+              <div style={{...card,textAlign:"center",padding:"40px 24px"}}>
+                <div style={{fontSize:40,marginBottom:12}}>🤝</div>
+                <p style={{color:GRAY,fontSize:14,margin:"0 0 16px"}}>Track sponsors, partners, and contacts in one place.</p>
+                <button style={btnP} onClick={()=>setShowAddSponsor(true)}>+ Add Sponsor</button>
+              </div>
+            )}
+            {sponsors.map((s,i)=>(
+              <div key={i} style={card}>
+                <div style={{display:"flex",justifyContent:"space-between"}}>
+                  <div>
+                    <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}>
+                      <span style={{fontWeight:700,fontSize:15}}>{s.name}</span>
+                      <span style={{background:tierColor[s.tier]+"22",color:tierColor[s.tier],fontSize:11,fontWeight:700,padding:"2px 8px",borderRadius:20}}>{s.tier}</span>
+                    </div>
+                    {s.contact&&<div style={{fontSize:13,color:GRAY}}>Contact: {s.contact}</div>}
+                    {s.amount&&<div style={{fontSize:13,color:TEAL,fontWeight:600}}>{s.amount}</div>}
+                  </div>
+                  <button onClick={()=>setSponsors(prev=>prev.filter((_,j)=>j!==i))} style={{background:"none",border:"none",color:GRAY,cursor:"pointer",fontSize:18}}>×</button>
+                </div>
+              </div>
+            ))}
+            {showAddSponsor&&(
+              <div style={card}>
+                <h3 style={{margin:"0 0 14px",fontSize:15,fontWeight:700,color:TEAL}}>Add Sponsor</h3>
+                <div style={{display:"grid",gap:12}}>
+                  {[["name","Company Name","e.g. Partner Organisation"],["contact","Contact Name","e.g. Jane Smith"],["amount","Contribution","e.g. $1,000 or venue support"]].map(([key,label,ph])=>(
+                    <div key={key}>
+                      <label style={{display:"block",fontSize:11,fontWeight:600,color:GRAY,marginBottom:5}}>{label}</label>
+                      <input value={newSponsor[key]} placeholder={ph} onChange={e=>setNewSponsor(p=>({...p,[key]:e.target.value}))} style={inp}/>
+                    </div>
+                  ))}
+                  <div>
+                    <label style={{display:"block",fontSize:11,fontWeight:600,color:GRAY,marginBottom:5}}>Tier</label>
+                    <select value={newSponsor.tier} onChange={e=>setNewSponsor(p=>({...p,tier:e.target.value}))} style={inp}>
+                      {sponsorTiers.map(t=><option key={t}>{t}</option>)}
+                    </select>
+                  </div>
+                  <div style={{display:"flex",gap:10}}>
+                    <button style={btnP} onClick={()=>{if(newSponsor.name){setSponsors(p=>[...p,newSponsor]);setNewSponsor({name:"",tier:"Gold",contact:"",amount:""});setShowAddSponsor(false);}}}>Save Sponsor</button>
+                    <button style={btnG} onClick={()=>setShowAddSponsor(false)}>Cancel</button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {sponsors.length>0&&!showAddSponsor&&(
+              <button style={btnG} onClick={()=>setShowAddSponsor(true)}>+ Add Another Sponsor</button>
+            )}
+          </div>
+        )}
+
+        {/* ══ RUN SHEET ══ */}
+        {activeTab==="tasks"&&(
+          <div>
+            <div style={{...card,background:`linear-gradient(135deg, ${TEAL}11, ${CORAL}11)`,border:`1px solid ${CORAL}33`}}>
+              <p style={{margin:0,fontSize:13,color:TEAL,fontWeight:600}}>Assign day-of tasks with owners and times to keep your team on track.</p>
+            </div>
+            {tasks.map((t,i)=>(
+              <div key={i} style={{...card,display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+                <div>
+                  <div style={{fontWeight:600,fontSize:14,marginBottom:3}}>{t.text}</div>
+                  <div style={{fontSize:12,color:GRAY}}>
+                    {t.owner&&<span style={{marginRight:12}}>👤 {t.owner}</span>}
+                    {t.due&&<span>📅 {t.due}</span>}
+                  </div>
+                </div>
+                <button onClick={()=>setTasks(prev=>prev.filter((_,j)=>j!==i))} style={{background:"none",border:"none",color:GRAY,cursor:"pointer",fontSize:18}}>×</button>
+              </div>
+            ))}
+            {showAddTask?(
+              <div style={card}>
+                <h3 style={{margin:"0 0 14px",fontSize:15,fontWeight:700,color:TEAL}}>Add Run Sheet Item</h3>
+                <div style={{display:"grid",gap:12}}>
+                  {[["text","Task / Action","e.g. Set up registration table"],["owner","Owner","e.g. Sita"],["due","Due / Time","e.g. 8:30am day of event"]].map(([key,label,ph])=>(
+                    <div key={key}>
+                      <label style={{display:"block",fontSize:11,fontWeight:600,color:GRAY,marginBottom:5}}>{label}</label>
+                      <input value={newTask[key]} placeholder={ph} onChange={e=>setNewTask(p=>({...p,[key]:e.target.value}))} style={inp}/>
+                    </div>
+                  ))}
+                  <div style={{display:"flex",gap:10}}>
+                    <button style={btnP} onClick={()=>{if(newTask.text){setTasks(p=>[...p,newTask]);setNewTask({text:"",owner:"",due:""});setShowAddTask(false);}}}>Add Item</button>
+                    <button style={btnG} onClick={()=>setShowAddTask(false)}>Cancel</button>
+                  </div>
+                </div>
+              </div>
+            ):(
+              <button style={btnP} onClick={()=>setShowAddTask(true)}>+ Add Run Sheet Item</button>
+            )}
+          </div>
+        )}
+
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
